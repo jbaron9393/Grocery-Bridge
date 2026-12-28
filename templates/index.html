@@ -31,6 +31,12 @@
     .searching.show { display:flex; }
     .spinner { width:20px; height:20px; border:3px solid rgba(22,117,59,.22); border-top-color:#16753b; border-radius:50%; animation:spin .8s linear infinite; flex:0 0 auto; }
     @keyframes spin { to { transform:rotate(360deg); } }
+    .item { touch-action:pan-y pinch-zoom; overflow-wrap:anywhere; }
+    .remove, #undo { width:auto; margin:0; padding:11px; font-size:.9rem; }
+    .remove { float:right; margin-left:8px; background:#fff0ef; color:#a52119; }
+    .item { display:flow-root; }
+    #undo { margin-top:8px; }
+    #undo[hidden], .item[hidden] { display:none; }
   </style>
 </head>
 <body>
@@ -65,9 +71,12 @@
 
   {% if items %}
   <div class="card">
-    <h2>{{ items|length }} items found</h2>
+    <h2 id="count" aria-live="polite">{{ items|length }} items found</h2>
+    <div class="sub">Swipe left or tap Remove to leave an item off your list.</div>
+    <button id="undo" type="button" class="secondary" hidden>Undo removal</button>
     {% for item in items %}
-      <div class="item">
+      <div class="item" data-line="{{ item.line_index }}">
+        <button type="button" class="remove" aria-label="Remove {{ item.cleaned }}">Remove</button>
         <div class="category">{{ item.category }}</div>
         <div class="clean">{{ item.cleaned }}{% if item.optional %}<span class="optional">optional</span>{% endif %}</div>
         {% if item.cleaned != item.original %}<div class="original">From: {{ item.original }}</div>{% endif %}
@@ -103,6 +112,53 @@
   textarea.addEventListener('input', function () { localStorage.setItem(STORAGE_KEY, textarea.value); });
   form.addEventListener('submit', function () { localStorage.setItem(STORAGE_KEY, textarea.value); });
   clearButton.addEventListener('click', function () { localStorage.removeItem(STORAGE_KEY); textarea.value = ''; window.location.href = '/'; });
+  const rows = document.querySelectorAll('.item');
+  const undo = document.getElementById('undo');
+  const removed = [];
+  const lines = textarea.value.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/);
+  function refreshList() {
+    const omitted = new Set(removed.map(row => Number(row.dataset.line)));
+    textarea.value = lines.filter((_, i) => !omitted.has(i)).join('\n');
+    const count = rows.length - removed.length;
+    document.getElementById('count').textContent = count + (count === 1 ? ' item found' : ' items found');
+    undo.hidden = !removed.length;
+    if (matchForm) {
+      matchForm.elements.shopping_list.value = textarea.value;
+      matchButton.disabled = !count;
+    }
+    localStorage.setItem(STORAGE_KEY, textarea.value);
+  }
+  undo?.addEventListener('click', () => {
+    removed.pop().hidden = false;
+    refreshList();
+  });
+  // Edited text needs a fresh parse before line numbers can be used again.
+  if (rows.length) textarea.addEventListener('input', () => {
+    rows[0].closest('.card').hidden = true;
+    if (matchButton) matchButton.disabled = true;
+  });
+  rows.forEach(row => {
+    function removeItem() {
+      if (row.hidden) return;
+      row.hidden = true;
+      removed.push(row);
+      refreshList();
+    }
+    row.querySelector('.remove').addEventListener('click', removeItem);
+    let start;
+    row.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+      start = event;
+      row.setPointerCapture(event.pointerId);
+    });
+    row.addEventListener('pointercancel', () => { start = null; });
+    row.addEventListener('pointerup', event => {
+      if (!start || event.pointerId !== start.pointerId) return;
+      const distance = start.clientX - event.clientX;
+      if (distance >= 65 && distance > 2 * Math.abs(event.clientY - start.clientY)) removeItem();
+      start = null;
+    });
+  });
   if (matchForm) {
     matchForm.addEventListener('submit', function () {
       matchButton.disabled = true;
