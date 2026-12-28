@@ -37,25 +37,37 @@ CATEGORIES = {
     "bakery & bread", "meat", "baking", "cheese", "dairy & eggs", "other"
 }
 
-PREP_AFTER_COMMA = re.compile(
-    r",\s*(cut into chunks|diced|minced|juiced|sliced|halved|beaten|crumbled|chopped|peeled|divided|rinsed|drained).*?$",
-    re.IGNORECASE,
+PREP_WORD = (
+    r"(?:(?:finely|roughly|thinly|coarsely|freshly)\s+)*"
+    r"(?:diced|minced|juiced|sliced|halved|quartered|seeded|deseeded|cored|"
+    r"trimmed|beaten|crumbled|chopped|peeled|divided|rinsed|drained|grated)\b"
+)
+# Without a comma, keep product descriptions such as "organic sliced bread".
+PREP_SUFFIX = re.compile(
+    rf"(?:,\s*{PREP_WORD}|\s+{PREP_WORD}(?=$|[,;.]|\s+(?:and|then|into|in|to|or)\b)"
+    r"|(?:,\s*|\s+)(?:cut\s+(?:into|in|to)|to taste|for garnish)\b).*$",
+    re.I,
+)
+MEASURE_NOTE = re.compile(
+    r"\(\s*(?:(?:about|approx\.?|approximately)\s+)?[\d¼½¾⅓⅔⅛⅜⅝⅞][^()]*\)", re.I,
 )
 
 LEADING_AMOUNT = re.compile(
     r"^\s*(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])\s*"
-    r"(?:cups?|tbsp|tablespoons?|tsp|teaspoons?|lbs?|pounds?|oz|ounces?|pints?|quarts?|gallons?|"
-    r"cloves?|cans?|packages?|pkgs?|bags?|bunch(?:es)?|heads?|slices?|pieces?)?\s*",
+    r"(?:(?:cups?|tbsp|tablespoons?|tsp|teaspoons?|lbs?|pounds?|oz|ounces?|pints?|quarts?|gallons?|"
+    r"cloves?|cans?|packages?|pkgs?|bags?|bunch(?:es)?|heads?|slices?|pieces?|grams?|kg|g|ml)\b\.?\s*(?:of\s+)?)?\s*",
     re.IGNORECASE,
 )
 
 
 def search_term_for(line):
-    term = PREP_AFTER_COMMA.sub("", line).strip()
+    term = MEASURE_NOTE.sub(" ", line)
+    term = PREP_SUFFIX.sub("", term.strip()).strip()
+    term = re.sub(r"[,;]\s*\d+\s*$", "", term)
     term = re.sub(r",?\s*optional\b", "", term, flags=re.I).strip()
     term = LEADING_AMOUNT.sub("", term).strip()
     term = re.sub(r"^(?:large|medium|small)\s+", "", term, flags=re.I)
-    term = re.sub(r"\b(?:uncooked|beaten|crumbled|dried)\b\s*", "", term, flags=re.I)
+    term = re.sub(r"\b(?:uncooked|beaten|crumbled)\b\s*", "", term, flags=re.I)
     term = re.sub(r"\s+", " ", term).strip(" ,.-")
 
     replacements = {
@@ -79,7 +91,7 @@ def capitalize_item(text):
 def parse_list(text):
     items = []
     category = "Other"
-    for raw in text.splitlines():
+    for line_index, raw in enumerate(text.splitlines()):
         line = raw.strip().strip("*").strip()
         if not line:
             continue
@@ -92,6 +104,7 @@ def parse_list(text):
         if not search_term:
             continue
         items.append({
+            "line_index": line_index,
             "category": category,
             "original": line,
             "cleaned": capitalize_item(search_term),
@@ -249,10 +262,20 @@ def add_to_cart():
         return redirect(url_for("index"))
 
     upcs = request.form.getlist("selected_upc")
-    items = []
-    for upc in upcs:
+    quantities = request.form.getlist("selected_quantity") or ["1"] * len(upcs)
+    if len(quantities) != len(upcs):
+        return "Missing product quantities.", 400
+
+    totals = {}
+    for upc, amount in zip(upcs, quantities):
+        if not re.fullmatch(r"[1-9][0-9]?", amount):
+            return "Choose a quantity from 1 to 99.", 400
         if upc:
-            items.append({"upc": upc, "quantity": 1, "modality": "PICKUP"})
+            totals[upc] = totals.get(upc, 0) + int(amount)
+    items = [
+        {"upc": upc, "quantity": quantity, "modality": "PICKUP"}
+        for upc, quantity in totals.items()
+    ]
 
     if not items:
         session["cart_message"] = "No products were selected."
