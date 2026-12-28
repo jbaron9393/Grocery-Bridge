@@ -62,6 +62,22 @@
   </style>
 </head>
 <body>
+{% macro alternative_search(ingredient_index, term, expanded=false) %}
+          <details class="alt-search" {% if expanded %}open{% endif %}>
+            <summary>Search other options</summary>
+            <div class="alt-panel"><div class="search-row"><div class="search-input-wrap">
+              <input id="search-input-{{ ingredient_index }}" type="text" value="{{ term }}" placeholder="Try: organic feta, jasmine rice, low sodium broth..." onkeydown="if(event.key === 'Enter'){ event.preventDefault(); searchAlternatives({{ ingredient_index }}); }">
+              <button class="search-clear" type="button" aria-label="Clear search" title="Clear search" onclick="clearAlternativeSearch({{ ingredient_index }})">×</button>
+            </div><button id="search-button-{{ ingredient_index }}" type="button" onclick="searchAlternatives({{ ingredient_index }})">Search</button></div><div class="search-status" id="search-status-{{ ingredient_index }}"></div></div>
+          </details>
+{% endmacro %}
+<template id="extra-item">
+  <section class="ingredient">
+    <h2></h2>
+    <div class="product-options"></div>
+    {{ alternative_search('__INDEX__', '') }}
+  </section>
+</template>
 <main>
   <div class="card">
     <h1>🔎 Match your groceries</h1>
@@ -76,9 +92,20 @@
       </div>
       <div class="jump-results" id="jump-results" role="listbox"></div>
     </div>
+    <form id="add-grocery" style="margin-top:18px">
+      <label class="jump-label" for="new-grocery">Add another grocery</label>
+      <div class="search-row">
+        <div class="search-input-wrap">
+          <input id="new-grocery" placeholder="e.g. oat milk" required autocomplete="off">
+        </div>
+        <button type="submit">Add item</button>
+      </div>
+      <div class="search-status" role="status"></div>
+    </form>
   </div>
   <form method="post" action="/add-to-cart">
     <div class="card">
+      <div id="added-items"></div>
       {% for item in items %}
         {% set ingredient_index = loop.index0 %}
         <section class="ingredient" id="ingredient-{{ ingredient_index }}" data-item-name="{{ item.cleaned|e }}">
@@ -100,13 +127,7 @@
             <label class="option skip"><input type="radio" name="choice_{{ ingredient_index }}" value="" checked onchange="syncSelections()"><div class="details"><div class="name">Skip this item</div></div></label>
           {% endif %}
           </div>
-          <details class="alt-search" {% if not item.choices %}open{% endif %}>
-            <summary>Search other options</summary>
-            <div class="alt-panel"><div class="search-row"><div class="search-input-wrap">
-              <input id="search-input-{{ ingredient_index }}" type="text" value="{{ item.cleaned }}" placeholder="Try: organic feta, jasmine rice, low sodium broth..." onkeydown="if(event.key === 'Enter'){ event.preventDefault(); searchAlternatives({{ ingredient_index }}); }">
-              <button class="search-clear" type="button" aria-label="Clear search" title="Clear search" onclick="clearAlternativeSearch({{ ingredient_index }})">×</button>
-            </div><button id="search-button-{{ ingredient_index }}" type="button" onclick="searchAlternatives({{ ingredient_index }})">Search</button></div><div class="search-status" id="search-status-{{ ingredient_index }}"></div></div>
-          </details>
+          {{ alternative_search(ingredient_index, item.cleaned, not item.choices) }}
         </section>
       {% endfor %}
       <div id="selected-fields"></div>
@@ -119,13 +140,75 @@ function syncSelections(){const holder=document.getElementById('selected-fields'
 function clearAlternativeSearch(index){const input=document.getElementById(`search-input-${index}`);const status=document.getElementById(`search-status-${index}`);input.value='';status.textContent='';input.focus();}
 function makeProductOption(product,index,checked){const label=document.createElement('label');label.className='option';const radio=document.createElement('input');radio.type='radio';radio.name=`choice_${index}`;radio.value=product.upc||'';radio.checked=checked;radio.addEventListener('change',syncSelections);label.appendChild(radio);if(product.image){const img=document.createElement('img');img.src=product.image;img.alt='';label.appendChild(img);}const details=document.createElement('div');details.className='details';const name=document.createElement('div');name.className='name';name.textContent=product.description||'Product';details.appendChild(name);const metaParts=[];if(product.brand)metaParts.push(product.brand);if(product.size)metaParts.push(product.size);if(product.stock)metaParts.push(product.stock);if(metaParts.length){const meta=document.createElement('div');meta.className='meta';meta.textContent=metaParts.join(' · ');details.appendChild(meta);}label.appendChild(details);if(product.price!==null&&product.price!==undefined&&product.price!==''){const price=document.createElement('div');price.className='price';const numericPrice=Number(product.price);price.textContent=Number.isFinite(numericPrice)?`$${numericPrice.toFixed(2)}`:String(product.price);label.appendChild(price);}return label;}
 function makeSkipOption(index,checked){const label=document.createElement('label');label.className='option skip';const radio=document.createElement('input');radio.type='radio';radio.name=`choice_${index}`;radio.value='';radio.checked=checked;radio.addEventListener('change',syncSelections);const details=document.createElement('div');details.className='details';const name=document.createElement('div');name.className='name';name.textContent='Skip this item';details.appendChild(name);label.appendChild(radio);label.appendChild(details);return label;}
-async function searchAlternatives(index){const input=document.getElementById(`search-input-${index}`);const button=document.getElementById(`search-button-${index}`);const status=document.getElementById(`search-status-${index}`);const holder=document.getElementById(`choices-${index}`);const term=input.value.trim();if(!term){status.textContent='Type something to search for.';input.focus();return;}button.disabled=true;button.textContent='Searching…';status.textContent=`Searching King Soopers for “${term}”…`;try{const response=await fetch(`/search-products?q=${encodeURIComponent(term)}`,{headers:{'Accept':'application/json'}});const data=await response.json();if(!response.ok)throw new Error(data.error||'Search failed.');holder.innerHTML='';const products=data.choices||[];if(products.length){products.forEach((product,productIndex)=>holder.appendChild(makeProductOption(product,index,productIndex===0)));holder.appendChild(makeSkipOption(index,false));status.textContent=`${products.length} alternative${products.length===1?'':'s'} found for “${term}”.`;}else{const warning=document.createElement('div');warning.className='warning';warning.textContent=`No King Soopers products found for “${term}”. Try another search.`;holder.appendChild(warning);holder.appendChild(makeSkipOption(index,true));status.textContent='';}syncSelections();}catch(error){status.textContent=error.message||'Search failed. Try again.';}finally{button.disabled=false;button.textContent='Search';}}
+async function searchProducts(term) {
+  const response = await fetch('/search-products?q=' + encodeURIComponent(term), {
+    headers: {Accept: 'application/json'}
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Search failed.');
+  return data;
+}
+
+document.getElementById('add-grocery').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const input = form.querySelector('input');
+  const button = form.querySelector('button');
+  const status = form.querySelector('[role="status"]');
+  const term = input.value.trim();
+  if (button.disabled) return;
+  if (!term) {
+    status.textContent = 'Enter a grocery to add.';
+    input.focus();
+    return;
+  }
+  button.disabled = input.readOnly = true;
+  status.textContent = 'Searching King Soopers…';
+  try {
+    const {choices} = await searchProducts(term);
+    if (!choices.length) {
+      status.textContent = 'No products found. Try a different name.';
+      return;
+    }
+    const index = document.querySelectorAll('.ingredient').length;
+    const template = document.getElementById('extra-item');
+    const copy = document.createElement('template');
+    copy.innerHTML = template.innerHTML.replaceAll('__INDEX__', String(index));
+    const section = copy.content.querySelector('section');
+    section.id = 'ingredient-' + index;
+    section.dataset.itemName = term;
+    section.querySelector('h2').textContent = term;
+    section.querySelector('.alt-search input').value = term;
+    const options = section.querySelector('.product-options');
+    options.id = 'choices-' + index;
+    choices.forEach((product, i) => options.append(makeProductOption(product, index, i === 0)));
+    options.append(makeSkipOption(index, false));
+    document.getElementById('added-items').prepend(section);
+    syncSelections();
+    input.value = '';
+    status.textContent = 'Added “' + term + '” below. The first match is selected.';
+    try {
+      const key = 'groceryBridgeLastShoppingList';
+      const list = localStorage.getItem(key) ?? {{ text|tojson }};
+      localStorage.setItem(key, list.trimEnd() + '\n' + term);
+    } catch {
+      status.textContent += ' Could not save to browser storage.';
+    }
+  } catch (error) {
+    status.textContent = error.message || 'Search failed. Try again.';
+  } finally {
+    button.disabled = input.readOnly = false;
+    input.focus();
+  }
+});
+
+async function searchAlternatives(index){const input=document.getElementById(`search-input-${index}`);const button=document.getElementById(`search-button-${index}`);const status=document.getElementById(`search-status-${index}`);const holder=document.getElementById(`choices-${index}`);const term=input.value.trim();if(!term){status.textContent='Type something to search for.';input.focus();return;}button.disabled=true;button.textContent='Searching…';status.textContent=`Searching King Soopers for “${term}”…`;try{const data=await searchProducts(term);holder.innerHTML='';const products=data.choices||[];if(products.length){products.forEach((product,productIndex)=>holder.appendChild(makeProductOption(product,index,productIndex===0)));holder.appendChild(makeSkipOption(index,false));status.textContent=`${products.length} alternative${products.length===1?'':'s'} found for “${term}”.`;}else{const warning=document.createElement('div');warning.className='warning';warning.textContent=`No King Soopers products found for “${term}”. Try another search.`;holder.appendChild(warning);holder.appendChild(makeSkipOption(index,true));status.textContent='';}syncSelections();}catch(error){status.textContent=error.message||'Search failed. Try again.';}finally{button.disabled=false;button.textContent='Search';}}
 
 (function setupJumpSearch(){
   const input=document.getElementById('jump-input');
   const results=document.getElementById('jump-results');
   const clear=document.getElementById('jump-clear');
-  const sections=[...document.querySelectorAll('.ingredient')].map(section=>({section,name:section.dataset.itemName||section.querySelector('h2')?.textContent.trim()||''}));
+  const getSections=()=>[...document.querySelectorAll('.ingredient')].map(section=>({section,name:section.dataset.itemName||section.querySelector('h2')?.textContent.trim()||''}));
   let visible=[];
   let activeIndex=-1;
 
@@ -142,6 +225,7 @@ async function searchAlternatives(index){const input=document.getElementById(`se
     const term=input.value.trim().toLowerCase();
     results.innerHTML='';
     activeIndex=-1;
+    const sections=getSections();
     visible=(term?sections.filter(item=>item.name.toLowerCase().includes(term)):sections).slice(0,12);
     if(!visible.length){
       const empty=document.createElement('div');
