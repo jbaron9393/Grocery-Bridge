@@ -59,6 +59,10 @@
     .search-row > button:not(.search-clear) { width:auto; margin:0; padding:11px 14px; white-space:nowrap; }
     .search-status { min-height:18px; margin-top:7px; color:#666; font-size:.84rem; }
     @media (max-width:560px) { .search-row { flex-direction:column; } .search-row > button:not(.search-clear) { width:100%; } }
+    .quantity { display:flex; gap:8px; align-items:center; margin:12px 0; font-weight:600; }
+    .quantity button { margin:0; width:42px; height:42px; padding:0; font-size:1.3rem; }
+    .quantity output { min-width:2ch; text-align:center; }
+    .quantity button:disabled { opacity:.4; cursor:default; }
   </style>
 </head>
 <body>
@@ -71,9 +75,17 @@
             </div><button id="search-button-{{ ingredient_index }}" type="button" onclick="searchAlternatives({{ ingredient_index }})">Search</button></div><div class="search-status" id="search-status-{{ ingredient_index }}"></div></div>
           </details>
 {% endmacro %}
+{% macro quantity() %}
+  <div class="quantity" role="group" aria-label="Cart quantity">
+    Quantity
+    <button type="button" data-step="-1" aria-label="Decrease quantity" disabled>−</button>
+    <output>1</output>
+    <button type="button" data-step="1" aria-label="Increase quantity">+</button>
+  </div>
+{% endmacro %}
 <template id="extra-item">
   <section class="ingredient">
-    <h2></h2>
+    <h2></h2>{{ quantity() }}
     <div class="product-options"></div>
     {{ alternative_search('__INDEX__', '') }}
   </section>
@@ -111,6 +123,7 @@
         <section class="ingredient" id="ingredient-{{ ingredient_index }}" data-item-name="{{ item.cleaned|e }}">
           <h2>{{ item.cleaned }} {% if item.optional %}<span class="muted">(optional)</span>{% endif %}</h2>
           <div class="original">Copy Me That: {{ item.original }}</div>
+          {{ quantity() }}
           <div id="choices-{{ ingredient_index }}">
           {% if item.choices %}
             {% for product in item.choices %}
@@ -131,12 +144,41 @@
         </section>
       {% endfor %}
       <div id="selected-fields"></div>
-      <button type="submit" onclick="syncSelections()">🛒 Add Selected Items to King Soopers</button>
+      <button type="submit">🛒 Add Selected Items to King Soopers</button>
       <a class="button secondary" href="/">← Back to shopping list</a>
     </div>
   </form>
 <script>
-function syncSelections(){const holder=document.getElementById('selected-fields');holder.innerHTML='';document.querySelectorAll('input[type="radio"]:checked').forEach(radio=>{if(!radio.value)return;const hidden=document.createElement('input');hidden.type='hidden';hidden.name='selected_upc';hidden.value=radio.value;holder.appendChild(hidden);});}
+const cartForm = document.querySelector('form[action="/add-to-cart"]');
+cartForm.addEventListener('click', event => {
+  const button = event.target.closest('[data-step]');
+  if (!button) return;
+  const group = button.closest('.quantity');
+  const output = group.querySelector('output');
+  const count = Number(output.value) + Number(button.dataset.step);
+  output.value = count;
+  group.querySelector('[data-step="-1"]').disabled = count <= 1;
+  group.querySelector('[data-step="1"]').disabled = count >= 99;
+  syncSelections();
+});
+cartForm.addEventListener('submit', syncSelections);
+
+function syncSelections() {
+  const holder = document.getElementById('selected-fields');
+  holder.replaceChildren();
+  cartForm.querySelectorAll('.ingredient').forEach(section => {
+    const upc = section.querySelector('input[type="radio"]:checked')?.value;
+    if (!upc) return;
+    const quantity = section.querySelector('.quantity output').value;
+    for (const [name, value] of [['selected_upc', upc], ['selected_quantity', quantity]]) {
+      const field = document.createElement('input');
+      field.type = 'hidden';
+      field.name = name;
+      field.value = value;
+      holder.append(field);
+    }
+  });
+}
 function clearAlternativeSearch(index){const input=document.getElementById(`search-input-${index}`);const status=document.getElementById(`search-status-${index}`);input.value='';status.textContent='';input.focus();}
 function makeProductOption(product,index,checked){const label=document.createElement('label');label.className='option';const radio=document.createElement('input');radio.type='radio';radio.name=`choice_${index}`;radio.value=product.upc||'';radio.checked=checked;radio.addEventListener('change',syncSelections);label.appendChild(radio);if(product.image){const img=document.createElement('img');img.src=product.image;img.alt='';label.appendChild(img);}const details=document.createElement('div');details.className='details';const name=document.createElement('div');name.className='name';name.textContent=product.description||'Product';details.appendChild(name);const metaParts=[];if(product.brand)metaParts.push(product.brand);if(product.size)metaParts.push(product.size);if(product.stock)metaParts.push(product.stock);if(metaParts.length){const meta=document.createElement('div');meta.className='meta';meta.textContent=metaParts.join(' · ');details.appendChild(meta);}label.appendChild(details);if(product.price!==null&&product.price!==undefined&&product.price!==''){const price=document.createElement('div');price.className='price';const numericPrice=Number(product.price);price.textContent=Number.isFinite(numericPrice)?`$${numericPrice.toFixed(2)}`:String(product.price);label.appendChild(price);}return label;}
 function makeSkipOption(index,checked){const label=document.createElement('label');label.className='option skip';const radio=document.createElement('input');radio.type='radio';radio.name=`choice_${index}`;radio.value='';radio.checked=checked;radio.addEventListener('change',syncSelections);const details=document.createElement('div');details.className='details';const name=document.createElement('div');name.className='name';name.textContent='Skip this item';details.appendChild(name);label.appendChild(radio);label.appendChild(details);return label;}
