@@ -45,9 +45,10 @@
     {% if connected %}
       <div class="status ok">✅ King Soopers account connected.</div>
       <div class="store"><strong>{{ store_name }}</strong><br>{{ store_address }}</div>
+      <a class="button" href="https://www.kingsoopers.com/cart" target="_blank" rel="noopener">Open King Soopers cart ↗</a>
       <a class="button secondary" href="/disconnect">Disconnect King Soopers</a>
     {% else %}
-      <div class="status">Connect your Kroger/King Soopers shopper account so Grocery Bridge can add selected products to your real cart.</div>
+      <div class="status">Sign in through Kroger with the account you use in the King Soopers app.</div>
       <a class="button" href="/connect">🔗 Connect King Soopers</a>
     {% endif %}
   </div>
